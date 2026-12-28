@@ -1,39 +1,31 @@
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
+from typing import List
 
 
 class Flashcard(BaseModel):
-    question: str
-    answer: str
+    front: str
+    back: str
 
 
 class FlashcardSet(BaseModel):
-    topic: str
-    flashcards: list[Flashcard] = Field(
-        min_length=5,
-        max_length=5
-    )
+    flashcards: List[Flashcard]
 
 
 class QuizQuestion(BaseModel):
     question: str
-    options: list[str] = Field(
-        min_length=4,
-        max_length=4
+    options: List[str] = Field(
+        description="Exactly four answer options"
     )
-    correct_index: int = Field(ge=0, le=3)
-
-
-if __name__ == "__main__":
-    quiz = QuizQuestion(
-        question="What is Python?",
-        options=[
-            "Programming language",
-            "Database",
-            "Browser",
-            "Operating System"
-        ],
-        correct_index=0
+    correct_index: int = Field(
+        ge=0,
+        le=3,
+        description="Correct option index from 0 to 3"
     )
+    explanation: str
 
-    print(quiz)
+
+class QuizSet(BaseModel):
+    questions: List[QuizQuestion] = Field(
+        description="Exactly ten multiple-choice questions"
+    )

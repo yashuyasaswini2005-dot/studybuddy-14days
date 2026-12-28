@@ -1,112 +1,91 @@
 
-from langchain_core.prompts import PromptTemplate
-from langchain_core.output_parsers import PydanticOutputParser
-
 from studybuddy.llm import get_llm
-from studybuddy.schemas import FlashcardSet, QuizQuestion
+from studybuddy.schemas import (
+    FlashcardSet,
+    QuizSet
+)
+
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_classic.chains.summarize import load_summarize_chain
 
 
-# --------------------------------
-# 1. Generate 5 Flashcards
-# --------------------------------
-
-def make_flashcards(topic: str):
-
-    llm = get_llm()
-
-    parser = PydanticOutputParser(
-        pydantic_object=FlashcardSet
-    )
-
-    prompt = PromptTemplate(
-        template="""
-You are an expert teacher.
-
-Create exactly 5 flashcards about {topic}.
-
-Each flashcard must contain:
-- A clear question
-- A simple and correct answer
-
-Return the result in the required format.
-
-{format_instructions}
-""",
-        input_variables=["topic"],
-        partial_variables={
-            "format_instructions": parser.get_format_instructions()
-        }
-    )
-
-    chain = prompt | llm | parser
-
-    result = chain.invoke({"topic": topic})
-
-    return result
+# Initialize model
+model = get_llm()
+parser = StrOutputParser()
 
 
-# --------------------------------
-# 2. Generate 3 Quiz Questions
-# --------------------------------
+# STUDY EXPLANATION
+study_prompt = ChatPromptTemplate.from_template(
+    """
+    Explain {topic} for a {level} student.
+    Use simple English with examples.
+    """
+)
+
+study_chain = study_prompt | model | parser
 
 
-def make_quiz(topic: str):
-    llm = get_llm()
-    parser = PydanticOutputParser(pydantic_object=QuizQuestion)
+# FLASHCARDS
+flashcard_prompt = ChatPromptTemplate.from_template(
+    """
+    Create exactly five useful flashcards from these notes.
 
-    prompt = PromptTemplate(
-        template="""
-You are an expert quiz creator.
+    NOTES:
+    {topic}
 
-Generate ONE multiple-choice question about {topic}.
+    Each flashcard must contain:
+    - front: A clear question.
+    - back: A simple and correct answer.
 
-IMPORTANT RULES:
-- Generate a question about a DIFFERENT concept each time.
-- Do not repeat or rephrase any previous question.
-- Explore a new topic, concept, or Python feature.
-- Provide exactly 4 options.
-- Only one option must be correct.
-- correct_index must be between 0 and 3.
-- correct_index must identify the correct option.
+    Return only structured FlashcardSet data.
+    """
+)
 
-Previously generated questions:
-{previous_questions}
+flashcard_model = model.with_structured_output(FlashcardSet)
 
-{format_instructions}
-""",
-        input_variables=["topic", "previous_questions"],
-        partial_variables={
-            "format_instructions": parser.get_format_instructions()
-        }
-    )
+flashcard_chain = flashcard_prompt | flashcard_model
 
-    chain = prompt | llm | parser
 
-    questions = []
+def make_flashcards(topic):
+    return flashcard_chain.invoke({"topic": topic})
 
-    for i in range(3):
-        previous_questions = "\n".join(
-            q.question for q in questions
-        ) or "None"
 
-        # Retry if the model repeats an exact question
-        for attempt in range(5):
-            question = chain.invoke({
-                "topic": topic,
-                "previous_questions": previous_questions
-            })
+# QUIZ: 10 QUESTIONS
+quiz_prompt = ChatPromptTemplate.from_template(
+    """
+    Create exactly 10 multiple-choice questions using these notes.
 
-            if all(
-                question.question.strip().lower()
-                != existing.question.strip().lower()
-                for existing in questions
-            ):
-                break
-        else:
-            raise ValueError(
-                "Could not generate 3 unique questions. Please try again."
-            )
+    NOTES:
+    {topic}
 
-        questions.append(question)
+    Requirements:
+    1. Every question must have exactly four options.
+    2. Only one option must be correct.
+    3. correct_index must be between 0 and 3.
+    4. Give a short explanation for every answer.
+    5. Do not repeat questions.
 
-    return questions
+    Return only structured QuizSet data.
+    """
+)
+
+quiz_model = model.with_structured_output(QuizSet)
+
+quiz_chain = quiz_prompt | quiz_model
+
+
+def make_quiz(topic):
+    return quiz_chain.invoke({"topic": topic})
+
+
+# DOCUMENT SUMMARIZATION
+summarise_chain = load_summarize_chain(
+    model,
+    chain_type="stuff"
+)
+
+map_reduce_summarise_chain = load_summarize_chain(
+    model,
+    chain_type="map_reduce"
+)
