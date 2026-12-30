@@ -38,3 +38,4 @@ def load_all(folder):
             print("Metadata:", doc.metadata)
 
     return documents
+ 
